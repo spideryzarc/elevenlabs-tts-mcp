@@ -35,8 +35,10 @@ voice_settings:
 
 voices:
   - "mPDAoQyGzxBSkE0OAOKw"  # Carla pt-br
-  - "GDzHdQOi6jjf8zaXhCYD"  # Raquel pt-br
   - "u0Dga8xTuplGDHoYA40p"  # Nina pt-br
+  - "GDzHdQOi6jjf8zaXhCYD"  # Raquel pt-br
+  - "RGymW84CSmfVugnA5tvA"  # Roberta pt-br
+  - "4NRXT5DGqWzIcL6iVqtF"  # Carolina pt-br
 
 audio:
   format: "wav"                      # Output audio format ("wav" or "pcm")
