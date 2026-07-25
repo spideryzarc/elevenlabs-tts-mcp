@@ -1,40 +1,49 @@
+# ==============================================================================
+# ElevenLabs TTS MCP Configuration Template
+# ==============================================================================
+# This configuration file controls speech synthesis, rate limits, audio settings,
+# partitioning, and voice parameters for the ElevenLabs TTS MCP server.
+
 generator:
   provider: "elevenlabs"
-  model: "eleven_v3" # State-of-the-art expressive model with Audio Tags support ([whispers], [excited], [laughs], [sighs])
+  # Allowed models:
+  # - "eleven_v3": Expressive model with Audio Tags support (e.g. [whispers], [excited], [laughs], [sighs]). Max 5,000 chars.
+  # - "eleven_multilingual_v2": Fast multilingual model. Max 10,000 chars.
+  # - "eleven_turbo_v2_5": Ultra-low latency model. Max 40,000 chars.
+  # - "eleven_flash_v2_5": Ultra-fast economical model. Max 40,000 chars.
+  # - "eleven_turbo_v2": Legacy turbo model. Max 30,000 chars.
+  # - "eleven_flash_v2": Legacy flash model. Max 30,000 chars.
+  model: "eleven_v3"
 
 rate_limit:
-  max_requests_per_minute: 20
-  max_concurrent_requests: 3
-  retry_attempts: 3
-  backoff_factor: 2.0
+  max_requests_per_minute: 20  # Max API requests per minute (RPM)
+  max_concurrent_requests: 3   # Max parallel API connections
+  retry_attempts: 3            # Retries on rate limit (429/503) errors
+  backoff_factor: 2.0          # Exponential backoff multiplier in seconds
 
 partitioning:
-  max_chars_per_partition: 5000 # Matches eleven_v3 maximum single-request character limit
-  respect_existing_delimiters: true
+  max_chars_per_partition: 5000  # Max character length per partition chunk
+  respect_existing_delimiters: true  # Preserves sections separated by '---' if <= max_chars
+  strip_unsupported_tags: true       # Auto-strips [tags] if selected model doesn't support Audio Tags
 
 voice_settings:
-  stability: 0.5
-  similarity_boost: 0.75
-  style: 0.15 # Dynamic style exaggeration for rich emotional performance
-  use_speaker_boost: true
-  speed: 1.0
+  stability: 0.35            # Voice stability (0.35 recommended for eleven_v3 natural human expressiveness)
+  similarity_boost: 0.75     # Clarity & similarity boost (0.0 to 1.0)
+  style: 0.25                # Style exaggeration for rich emotional performance
+  use_speaker_boost: true    # Enhances clarity and volume of original voice speaker
+  speed: 1.0                 # Playback speed ratio (0.7 to 1.2)
 
 voices:
-  default_voice: "Rachel"
-  speakers:
-    "Speaker 1":
-      voice_name: "Rachel"
-      prompt_prefix: ""
-    "Speaker 2":
-      voice_name: "Adam"
-      prompt_prefix: ""
+  - "mPDAoQyGzxBSkE0OAOKw"  # Carla pt-br
+  - "GDzHdQOi6jjf8zaXhCYD"  # Raquel pt-br
+  - "u0Dga8xTuplGDHoYA40p"  # Nina pt-br
 
 audio:
-  format: "wav"
-  sample_rate: 48000
-  sample_width_bytes: 2
-  channels: 1
-  output_dir: "output"
-  inter_partition_pause_ms: 300
-  naming_pattern: "{input_name}_part{part_num:02d}.wav"
-  combine_full: true
+  format: "wav"                      # Output audio format ("wav" or "pcm")
+  sample_rate: 24000                 # Native 24kHz PCM sample rate (prevents resampling distortion)
+  sample_width_bytes: 2              # Bytes per sample (2 = 16-bit PCM s16le)
+  channels: 1                        # Audio channels (1 = Mono, 2 = Stereo)
+  output_dir: "output"               # Directory where generated audio files are saved
+  inter_partition_pause_ms: 300      # Pause in milliseconds inserted between concatenated partitions
+  naming_pattern: "{input_name}_part{part_num:02d}.wav" # Partition filename format
+  combine_full: true                 # Generates full concatenated {input_name}_complete.wav file

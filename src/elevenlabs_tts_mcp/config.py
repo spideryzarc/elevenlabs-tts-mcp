@@ -59,8 +59,7 @@ class VoiceSettingsConfig:
 
 @dataclass
 class VoiceSpec:
-    voice_name: str = "Rachel"
-    prompt_prefix: str = ""
+    voice_id: str = "21m00Tcm4TlvDq8ikWAM"
 
 
 @dataclass
@@ -81,11 +80,22 @@ class AppConfig:
     rate_limit: RateLimitConfig = field(default_factory=RateLimitConfig)
     partitioning: PartitioningConfig = field(default_factory=PartitioningConfig)
     voice_settings: VoiceSettingsConfig = field(default_factory=VoiceSettingsConfig)
-    voices: Dict[str, Any] = field(default_factory=lambda: {
-        "default_voice": "Rachel",
-        "speakers": {}
-    })
+    voices: Any = field(default_factory=lambda: [
+        "21m00Tcm4TlvDq8ikWAM"
+    ])
     audio: AudioConfig = field(default_factory=AudioConfig)
+
+    def get_default_voice_id(self) -> str:
+        """Returns the configured default Voice ID (the first item if a list, or default_voice_id if dict)."""
+        if isinstance(self.voices, list) and self.voices:
+            return str(self.voices[0])
+        if isinstance(self.voices, dict):
+            return str(
+                self.voices.get("default_voice_id") or
+                self.voices.get("default_voice") or
+                "21m00Tcm4TlvDq8ikWAM"
+            )
+        return "21m00Tcm4TlvDq8ikWAM"
 
     def get_max_chars_for_model(self) -> int:
         """Returns the effective maximum characters per request based on the configured model."""
@@ -174,6 +184,6 @@ def load_config(config_path: Optional[str] = None) -> AppConfig:
         rate_limit=rate_limit,
         partitioning=partitioning,
         voice_settings=voice_settings,
-        voices=voices_data if isinstance(voices_data, dict) else {},
+        voices=voices_data if isinstance(voices_data, (dict, list)) else [],
         audio=audio
     )

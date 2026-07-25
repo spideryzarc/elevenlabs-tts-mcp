@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from typing import List
+from typing import List, Any, Optional
 
 
 @dataclass
@@ -9,6 +9,80 @@ class PartitionChunk:
     text: str
     char_count: int
     paragraph_count: int
+
+
+@dataclass
+class SpeakerSegment:
+    voice_id: str
+    text: str
+
+
+def parse_speaker_segments(text: str, voices_config: Any) -> List[SpeakerSegment]:
+    """Parses script text into speaker segments, mapping 'Speaker N:' prefixes to corresponding voice_ids.
+
+    Also strips 'Speaker N:' prefixes so ElevenLabs API only synthesizes the dialogue content.
+    """
+    if not text or not text.strip():
+        return []
+
+    # Resolve voices list or dict
+    voices_list: List[str] = []
+    if isinstance(voices_config, list):
+        voices_list = [str(v) for v in voices_config if v]
+    elif isinstance(voices_config, dict):
+        def_v = voices_config.get("default_voice_id") or voices_config.get("default_voice")
+        if def_v:
+            voices_list.append(str(def_v))
+
+    default_voice_id = voices_list[0] if voices_list else "21m00Tcm4TlvDq8ikWAM"
+
+    lines = text.splitlines()
+    segments: List[SpeakerSegment] = []
+    current_voice_id: str = default_voice_id
+    current_lines: List[str] = []
+
+    def _flush_current():
+        nonlocal current_lines
+        content = "\n".join(current_lines).strip()
+        if content:
+            if segments and segments[-1].voice_id == current_voice_id:
+                segments[-1].text = (segments[-1].text + "\n\n" + content).strip()
+            else:
+                segments.append(SpeakerSegment(voice_id=current_voice_id, text=content))
+        current_lines = []
+
+    speaker_colon_pattern = re.compile(r'^\s*Speaker\s*(\d+)\s*:\s*(.*)$', re.IGNORECASE)
+    speaker_bracket_pattern = re.compile(r'^\s*\[Speaker\s*(\d+)\]\s*(.*)$', re.IGNORECASE)
+
+    for line in lines:
+        stripped_line = line.strip()
+
+        # Check for 'Speaker N:'
+        colon_match = speaker_colon_pattern.match(stripped_line)
+        bracket_match = speaker_bracket_pattern.match(stripped_line)
+        match = colon_match or bracket_match
+
+        if match:
+            speaker_idx = int(match.group(1)) - 1  # 0-indexed (Speaker 1 -> 0)
+            dialogue = match.group(2).strip()
+
+            # Determine voice ID
+            if 0 <= speaker_idx < len(voices_list):
+                target_voice_id = voices_list[speaker_idx]
+            else:
+                target_voice_id = default_voice_id
+
+            if target_voice_id != current_voice_id or not current_lines:
+                _flush_current()
+                current_voice_id = target_voice_id
+
+            if dialogue:
+                current_lines.append(dialogue)
+        else:
+            current_lines.append(line)
+
+    _flush_current()
+    return segments
 
 
 def strip_audio_tags(text: str) -> str:

@@ -3,7 +3,7 @@ import logging
 import os
 import random
 import re
-from typing import Optional, Dict
+from typing import Optional, Dict, Any
 from dotenv import load_dotenv
 import httpx
 from aiolimiter import AsyncLimiter
@@ -46,6 +46,43 @@ class ElevenLabsTTSClient:
             raise RuntimeError(err)
         return key
 
+    async def get_user_subscription(self) -> Dict[str, Any]:
+        """Fetches user subscription details, converting character quota into credits.
+
+        Returns:
+            Dict containing tier, status, credits_used, credits_limit, credits_remaining,
+            reset timestamp, and explanatory notes regarding model consumption rates.
+        """
+        api_key = self._get_api_key()
+        headers = {"xi-api-key": api_key}
+        url = "https://api.elevenlabs.io/v1/user/subscription"
+
+        async with httpx.AsyncClient(timeout=10.0) as http_client:
+            response = await http_client.get(url, headers=headers)
+            if response.status_code == 200:
+                data = response.json()
+                credits_used = data.get("character_count", 0)
+                credits_limit = data.get("character_limit", 0)
+                credits_remaining = max(0, credits_limit - credits_used)
+                return {
+                    "tier": data.get("tier"),
+                    "status": data.get("status"),
+                    "credits_used": credits_used,
+                    "credits_limit": credits_limit,
+                    "credits_remaining": credits_remaining,
+                    "can_extend_credits_limit": data.get("can_extend_character_limit"),
+                    "next_credits_reset_unix": data.get("next_character_count_reset_unix"),
+                    "note": (
+                        "ElevenLabs API reports quotas in character units, but actual credit consumption "
+                        "per request depends on the model multiplier (e.g. 0.5x, 1x, or higher per input char)."
+                    ),
+                    "raw_response": data
+                }
+            else:
+                err_msg = response.text
+                logger.error(f"[API ERROR] Subscription fetch failed (HTTP {response.status_code}): {err_msg}")
+                raise RuntimeError(f"ElevenLabs API error (HTTP {response.status_code}): {err_msg}")
+
     async def _resolve_voice_id(self, voice_name_or_id: str, client: httpx.AsyncClient) -> str:
         """Resolves a voice name or voice ID to a valid ElevenLabs voice_id string."""
         clean_name = voice_name_or_id.strip()
@@ -80,13 +117,14 @@ class ElevenLabsTTSClient:
     async def generate_speech_pcm(
         self,
         text_chunk: str,
+        voice_id: Optional[str] = None,
         voice_name: Optional[str] = None,
         system_prompt: Optional[str] = None
     ) -> bytes:
         """Generates raw 24kHz PCM audio bytes for a text chunk using ElevenLabs API (output_format=pcm_24000)."""
         api_key = self._get_api_key()
         model_name = self.config.generator.model
-        selected_voice = voice_name or self.config.voices.get("default_voice", "Rachel")
+        selected_voice = voice_id or voice_name or self.config.get_default_voice_id()
 
         headers = {
             "xi-api-key": api_key,

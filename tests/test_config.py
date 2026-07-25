@@ -2,9 +2,7 @@ import json
 import pytest
 from elevenlabs_tts_mcp.config import load_config, AppConfig, GeneratorConfig
 from elevenlabs_tts_mcp.server import (
-    get_config_schema,
     get_config_template,
-    get_elevenlabs_options,
     check_job_progress
 )
 
@@ -23,9 +21,12 @@ def test_load_existing_config():
     config = load_config("config.yaml")
     assert config.generator.model == "eleven_v3"
     assert config.audio.channels == 1
-    assert config.audio.sample_rate == 48000
+    assert config.audio.sample_rate == 24000
     assert config.voice_settings.similarity_boost == 0.75
-    assert config.voice_settings.style == 0.15
+    assert config.voice_settings.style == 0.25
+    assert config.voice_settings.stability == 0.35
+    assert isinstance(config.voices, list)
+    assert config.get_default_voice_id() == "mPDAoQyGzxBSkE0OAOKw"
 
 
 def test_model_max_chars_limit_resolution():
@@ -39,31 +40,13 @@ def test_model_max_chars_limit_resolution():
     assert cfg_turbo.get_max_chars_for_model() == 5000
 
 
-def test_mcp_config_schema_resource():
-    schema_json = get_config_schema()
-    parsed = json.loads(schema_json)
-    assert parsed["title"] == "ElevenLabs TTS MCP Configuration Schema"
-    assert "generator" in parsed["properties"]
-    assert "voice_settings" in parsed["properties"]
-    assert "audio" in parsed["properties"]
-
-
 def test_mcp_config_template_resource():
     template_yaml = get_config_template()
     assert "generator:" in template_yaml
     assert 'model: "eleven_v3"' in template_yaml
     assert "voice_settings:" in template_yaml
     assert "max_chars_per_partition: 5000" in template_yaml
-
-
-def test_mcp_options_resource():
-    options_json = get_elevenlabs_options()
-    parsed = json.loads(options_json)
-    assert parsed["default_model"] == "eleven_v3"
-    assert "eleven_v3" in parsed["models"]
-    assert parsed["models"]["eleven_v3"]["max_characters_per_request"] == 5000
-    assert parsed["models"]["eleven_v3"]["supports_audio_tags"] is True
-    assert parsed["models"]["eleven_multilingual_v2"]["supports_audio_tags"] is False
+    assert "eleven_multilingual_v2" in template_yaml
 
 
 @pytest.mark.asyncio

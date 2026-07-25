@@ -58,3 +58,29 @@ def test_sample_partitioning():
         assert len(chunks) > 0
         for chunk in chunks:
             assert chunk.char_count <= 1300
+
+
+def test_parse_speaker_segments():
+    from elevenlabs_tts_mcp.partitioner import parse_speaker_segments
+
+    voices = ["VOICE_CARLA", "VOICE_RAQUEL", "VOICE_NINA"]
+    text = (
+        "Speaker 2: [matter-of-fact] Olá a todos!\n"
+        "Speaker 1: [excited] Que legal participar!\n"
+        "Speaker 3: Vamos começar."
+    )
+
+    segments = parse_speaker_segments(text, voices)
+    assert len(segments) == 3
+    assert segments[0].voice_id == "VOICE_RAQUEL"  # Speaker 2 -> 2nd item (index 1)
+    assert "[matter-of-fact] Olá a todos!" in segments[0].text
+    assert "Speaker 2:" not in segments[0].text
+
+    assert segments[1].voice_id == "VOICE_CARLA"   # Speaker 1 -> 1st item (index 0)
+    assert "[excited] Que legal participar!" in segments[1].text
+    assert "Speaker 1:" not in segments[1].text
+
+    assert segments[2].voice_id == "VOICE_NINA"    # Speaker 3 -> 3rd item (index 2)
+    assert "Vamos começar." in segments[2].text
+    assert "Speaker 3:" not in segments[2].text
+

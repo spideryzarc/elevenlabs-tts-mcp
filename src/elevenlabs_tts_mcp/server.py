@@ -8,7 +8,7 @@ from typing import Optional, Dict, Any
 from mcp.server.fastmcp import FastMCP
 
 from elevenlabs_tts_mcp.config import load_config, MODEL_CHAR_LIMITS
-from elevenlabs_tts_mcp.partitioner import partition_text
+from elevenlabs_tts_mcp.partitioner import partition_text, parse_speaker_segments
 from elevenlabs_tts_mcp.api_client import ElevenLabsTTSClient
 from elevenlabs_tts_mcp.audio import pcm_to_wav, combine_pcm_chunks
 from elevenlabs_tts_mcp.utils import get_input_basename, format_output_filename, sanitize_filename
@@ -40,161 +40,9 @@ def _write_progress_json(output_dir: Path, progress_data: Dict[str, Any]):
     progress_file.write_text(json.dumps(progress_data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-@mcp.resource("config://schema")
-def get_config_schema() -> str:
-    """Returns the JSON schema and field descriptions for building a custom config.yaml file."""
-    schema = {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": "ElevenLabs TTS MCP Configuration Schema",
-        "description": "Schema definition and field documentation for elevenlabs-tts-mcp config.yaml files.",
-        "type": "object",
-        "properties": {
-            "generator": {
-                "type": "object",
-                "properties": {
-                    "provider": {
-                        "type": "string",
-                        "default": "elevenlabs",
-                        "description": "API provider name."
-                    },
-                    "model": {
-                        "type": "string",
-                        "default": "eleven_v3",
-                        "enum": ["eleven_v3", "eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5", "eleven_turbo_v2", "eleven_flash_v2"],
-                        "description": "ElevenLabs TTS model identifier."
-                    }
-                }
-            },
-            "rate_limit": {
-                "type": "object",
-                "properties": {
-                    "max_requests_per_minute": {
-                        "type": "integer",
-                        "default": 20,
-                        "description": "Maximum allowed API requests per minute (RPM)."
-                    },
-                    "max_concurrent_requests": {
-                        "type": "integer",
-                        "default": 3,
-                        "description": "Maximum parallel API connections."
-                    },
-                    "retry_attempts": {
-                        "type": "integer",
-                        "default": 3,
-                        "description": "Number of retry attempts on rate limit (429/503) errors."
-                    },
-                    "backoff_factor": {
-                        "type": "number",
-                        "default": 2.0,
-                        "description": "Exponential backoff multiplier in seconds."
-                    }
-                }
-            },
-            "partitioning": {
-                "type": "object",
-                "properties": {
-                    "max_chars_per_partition": {
-                        "type": "integer",
-                        "default": 5000,
-                        "description": "Maximum character length per chunk partition."
-                    },
-                    "respect_existing_delimiters": {
-                        "type": "boolean",
-                        "default": True,
-                        "description": "If True and text contains '---', preserves existing sections if all <= max_chars."
-                    },
-                    "strip_unsupported_tags": {
-                        "type": "boolean",
-                        "default": True,
-                        "description": "If True, automatically strips bracketed audio tags (e.g. [excited], [whispers]) when the model does not support them."
-                    }
-                }
-            },
-            "voice_settings": {
-                "type": "object",
-                "properties": {
-                    "stability": {"type": "number", "default": 0.5, "description": "Stability factor (0.0 to 1.0)."},
-                    "similarity_boost": {"type": "number", "default": 0.75, "description": "Clarity / Similarity boost (0.0 to 1.0)."},
-                    "style": {"type": "number", "default": 0.15, "description": "Style exaggeration (0.0 to 1.0)."},
-                    "use_speaker_boost": {"type": "boolean", "default": True, "description": "Enable speaker boost."},
-                    "speed": {"type": "number", "default": 1.0, "description": "Playback speed ratio (0.7 to 1.2)."}
-                }
-            },
-            "voices": {
-                "type": "object",
-                "properties": {
-                    "default_voice": {
-                        "type": "string",
-                        "default": "Rachel",
-                        "description": "Fallback ElevenLabs voice name or Voice ID."
-                    },
-                    "speakers": {
-                        "type": "object",
-                        "additionalProperties": {
-                            "type": "object",
-                            "properties": {
-                                "voice_name": {"type": "string"},
-                                "prompt_prefix": {"type": "string"}
-                            }
-                        },
-                        "description": "Speaker label mapping to voice names and prompt instructions."
-                    }
-                }
-            },
-            "audio": {
-                "type": "object",
-                "properties": {
-                    "format": {
-                        "type": "string",
-                        "default": "wav",
-                        "enum": ["wav", "pcm"],
-                        "description": "Output audio format."
-                    },
-                    "sample_rate": {
-                        "type": "integer",
-                        "default": 48000,
-                        "description": "Target sample rate in Hz (48000 recommended for video editor sync)."
-                    },
-                    "sample_width_bytes": {
-                        "type": "integer",
-                        "default": 2,
-                        "description": "Bytes per sample (2 = 16-bit pcm_s16le)."
-                    },
-                    "channels": {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "Number of audio channels (1 = Mono)."
-                    },
-                    "output_dir": {
-                        "type": "string",
-                        "default": "output",
-                        "description": "Directory path where output WAV files will be saved."
-                    },
-                    "inter_partition_pause_ms": {
-                        "type": "integer",
-                        "default": 300,
-                        "description": "Silence pause in milliseconds inserted between concatenated partitions."
-                    },
-                    "naming_pattern": {
-                        "type": "string",
-                        "default": "{input_name}_part{part_num:02d}.wav",
-                        "description": "Filename pattern for individual partition audio files."
-                    },
-                    "combine_full": {
-                        "type": "boolean",
-                        "default": True,
-                        "description": "If True, generates the concatenated {input_name}_complete.wav file."
-                    }
-                }
-            }
-        }
-    }
-    return json.dumps(schema, indent=2, ensure_ascii=False)
-
-
 @mcp.resource("config://template")
 def get_config_template() -> str:
-    """Returns the content of config.yaml in YAML format. Raises FileNotFoundError if unavailable."""
+    """Returns the well-commented config.yaml template with inline field descriptions and model options."""
     cwd_config = Path("config.yaml")
     pkg_root_config = Path(__file__).parent.parent.parent / "config.yaml"
 
@@ -206,40 +54,21 @@ def get_config_template() -> str:
     raise FileNotFoundError("Configuration template file 'config.yaml' was not found.")
 
 
-@mcp.resource("elevenlabs://options")
-def get_elevenlabs_options() -> str:
-    """Returns available ElevenLabs model options, character limits per request, and Audio Tags support status."""
-    options = {
-        "title": "ElevenLabs Model Options and API Limits",
-        "default_model": "eleven_v3",
-        "models": {
-            "eleven_v3": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_v3"],
-                "supports_audio_tags": True
-            },
-            "eleven_multilingual_v2": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_multilingual_v2"],
-                "supports_audio_tags": False
-            },
-            "eleven_turbo_v2_5": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_turbo_v2_5"],
-                "supports_audio_tags": False
-            },
-            "eleven_flash_v2_5": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_flash_v2_5"],
-                "supports_audio_tags": False
-            },
-            "eleven_turbo_v2": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_turbo_v2"],
-                "supports_audio_tags": False
-            },
-            "eleven_flash_v2": {
-                "max_characters_per_request": MODEL_CHAR_LIMITS["eleven_flash_v2"],
-                "supports_audio_tags": False
-            }
-        }
-    }
-    return json.dumps(options, indent=2, ensure_ascii=False)
+
+@mcp.tool()
+async def get_user_subscription(config_path: Optional[str] = None) -> str:
+    """Queries ElevenLabs user subscription details and remaining credit balance.
+
+    Args:
+        config_path: Optional path to config.yaml file.
+    """
+    try:
+        config = load_config(config_path)
+        client = ElevenLabsTTSClient(config)
+        sub_info = await client.get_user_subscription()
+        return json.dumps(sub_info, indent=2, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"error": f"Failed to fetch user subscription: {e}"}, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -453,11 +282,29 @@ async def generate_tts_from_file(
         logger.info(f"[{idx}/{total_chunks}] Generating speech for chunk {chunk.part_num} ({chunk.char_count} chars)...")
 
         progress_info["current_partition"] = idx
-        progress_info["elapsed_seconds"] = round(time.time() - start_time, 1)
-        _write_progress_json(out_directory, progress_info)
+        # Parse speaker dialogue segments to alternate voice IDs for each narrator
+        speaker_segments = parse_speaker_segments(chunk.text, config.voices)
+        chunk_pcm_parts = []
 
-        # Generate PCM bytes from ElevenLabs API
-        pcm_bytes = await client.generate_speech_pcm(chunk.text)
+        for seg in speaker_segments:
+            seg_bytes = await client.generate_speech_pcm(seg.text, voice_id=seg.voice_id)
+            if seg_bytes:
+                chunk_pcm_parts.append(seg_bytes)
+
+        if len(chunk_pcm_parts) > 1:
+            pcm_bytes = combine_pcm_chunks(
+                pcm_chunks=chunk_pcm_parts,
+                pause_ms=config.audio.inter_partition_pause_ms,
+                source_rate=24000,
+                target_rate=24000,
+                channels=1,
+                sample_width=2
+            )
+        elif len(chunk_pcm_parts) == 1:
+            pcm_bytes = chunk_pcm_parts[0]
+        else:
+            pcm_bytes = b""
+
         pcm_chunks.append(pcm_bytes)
 
         # Convert to 48kHz pcm_s16le WAV
