@@ -1,0 +1,40 @@
+generator:
+  provider: "elevenlabs"
+  model: "eleven_v3" # State-of-the-art expressive model with Audio Tags support ([whispers], [excited], [laughs], [sighs])
+
+rate_limit:
+  max_requests_per_minute: 20
+  max_concurrent_requests: 3
+  retry_attempts: 3
+  backoff_factor: 2.0
+
+partitioning:
+  max_chars_per_partition: 5000 # Matches eleven_v3 maximum single-request character limit
+  respect_existing_delimiters: true
+
+voice_settings:
+  stability: 0.5
+  similarity_boost: 0.75
+  style: 0.15 # Dynamic style exaggeration for rich emotional performance
+  use_speaker_boost: true
+  speed: 1.0
+
+voices:
+  default_voice: "Rachel"
+  speakers:
+    "Speaker 1":
+      voice_name: "Rachel"
+      prompt_prefix: ""
+    "Speaker 2":
+      voice_name: "Adam"
+      prompt_prefix: ""
+
+audio:
+  format: "wav"
+  sample_rate: 48000
+  sample_width_bytes: 2
+  channels: 1
+  output_dir: "output"
+  inter_partition_pause_ms: 300
+  naming_pattern: "{input_name}_part{part_num:02d}.wav"
+  combine_full: true
